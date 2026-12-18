@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "Smart Clipper - 网页图文与正文摘录助手",
+  "short_name": "Smart Clipper",
+  "version": "1.0.0",
+  "description": "划词与图片悬浮摘录、一键净化提取整页正文、分组备注收藏、按长度/时间排序、批量编辑与 Markdown 导出。",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Smart Clipper 网页摘录助手",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "dashboard.html",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "sidePanel",
+    "contextMenus",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "clip-selection": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "摘录当前选中的内容"
+    },
+    "clip-full-page": {
+      "suggested_key": {
+        "default": "Alt+P"
+      },
+      "description": "一键摘录当前网页正文（去头尾与广告）"
+    },
+    "open-side-panel": {
+      "suggested_key": {
+        "default": "Alt+B"
+      },
+      "description": "打开 Smart Clipper 侧边栏工作台"
+    }
+  }
+}

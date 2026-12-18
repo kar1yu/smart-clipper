@@ -1,0 +1,72 @@
+name: Deploy Website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and build Chrome extension
+        run: |
+          npm ci
+          npm run build
+
+      - name: Refresh downloadable extension ZIP in website
+        run: |
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import JSZip from 'jszip';
+            const zip = new JSZip();
+            function addDir(dir, folder) {
+              for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) addDir(full, folder.folder(e.name));
+                else folder.file(e.name, fs.readFileSync(full));
+              }
+            }
+            addDir(path.resolve('dist'), zip);
+            const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+            fs.mkdirSync(path.resolve('website/downloads'), { recursive: true });
+            fs.writeFileSync(path.resolve('website/downloads/smart-clipper-v1.0.0.zip'), buf);
+          "
+
+      - name: Add .nojekyll file
+        run: touch website/.nojekyll
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./website
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.4);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.65);
+  }
+}
+
+/* Rendered Markdown prose inside clip cards */
+.clip-markdown {
+  font-size: 0.875rem;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.clip-markdown h1,
+.clip-markdown h2,
+.clip-markdown h3,
+.clip-markdown h4 {
+  font-weight: 700;
+  margin-top: 0.75em;
+  margin-bottom: 0.35em;
+  line-height: 1.35;
+}
+.clip-markdown h1 { font-size: 1.15rem; }
+.clip-markdown h2 { font-size: 1.05rem; }
+.clip-markdown h3 { font-size: 0.96rem; }
+.clip-markdown p {
+  margin-bottom: 0.55em;
+}
+.clip-markdown p:last-child {
+  margin-bottom: 0;
+}
+.clip-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.35rem;
+  margin-bottom: 0.55em;
+}
+.clip-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.35rem;
+  margin-bottom: 0.55em;
+}
+.clip-markdown blockquote {
+  border-left: 3px solid #6366f1;
+  padding-left: 0.75rem;
+  margin: 0.5em 0;
+  color: #64748b;
+  font-style: italic;
+}
+.dark .clip-markdown blockquote {
+  color: #94a3b8;
+}
+.clip-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8em;
+  background: rgba(99, 102, 241, 0.1);
+  color: #4f46e5;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+}
+.dark .clip-markdown code {
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+.clip-markdown pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 0.6em 0;
+}
+.clip-markdown pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: 0.78rem;
+}
+.clip-markdown a {
+  color: #4f46e5;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dark .clip-markdown a {
+  color: #818cf8;
+}
+.clip-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 0.5em 0;
+}
+.clip-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.6em 0;
+  font-size: 0.8rem;
+}
+.clip-markdown th,
+.clip-markdown td {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}
+.clip-markdown th {
+  background: rgba(148, 163, 184, 0.12);
+  font-weight: 600;
+}

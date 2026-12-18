@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Clipper — 划词摘图 · 整页正文净化 · 本地离线优先的 Chrome 摘录扩展</title>
+    <meta
+      name="description"
+      content="Smart Clipper 是一款离线优先的 Chrome Manifest V3 网页摘录扩展：支持划词与图片悬浮摘录、一键剥离广告与头尾提取整页正文、分组批注收藏、按长度/时间排序、批量编辑并导出为 Markdown。"
+    />
+    <link rel="icon" type="image/png" href="./logo.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-aurora"></div>
+
+    <!-- Navigation Bar -->
+    <header class="navbar">
+      <div class="container navbar-inner">
+        <a href="#" class="brand">
+          <img src="./logo.png" alt="Smart Clipper Logo" />
+          <span>Smart Clipper</span>
+          <span class="version-pill">v1.0 · MV3</span>
+        </a>
+
+        <nav class="nav-links">
+          <a href="#playground">在线交互试玩</a>
+          <a href="#features">核心特性</a>
+          <a href="#showcase">界面实拍</a>
+          <a href="#shortcuts">快捷键</a>
+          <a href="#install">安装指南</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button
+            id="theme-toggle"
+            class="icon-btn"
+            type="button"
+            title="切换深色 / 浅色主题"
+            aria-label="切换主题"
+          >
+            ☀️
+          </button>
+          <a
+            href="https://github.com/kar1yu/smart-clipper"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-sm btn-secondary"
+          >
+            GitHub
+          </a>
+          <a
+            href="./downloads/smart-clipper-v1.0.0.zip"
+            download="smart-clipper-v1.0.0.zip"
+            class="btn btn-sm btn-primary"
+          >
+            ⬇️ 下载扩展包
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">
+          <span>✨ Manifest V3 原生架构</span>
+          <span>·</span>
+          <span>100% 本地 IndexedDB 存储</span>
+          <span>·</span>
+          <span>零云端上传</span>
+        </div>
+
+        <h1>
+          划词摘图，一键净化整页正文<br />
+          <span class="gradient-text">沉淀属于你的 Markdown 知识库</span>
+        </h1>
+
+        <p class="hero-subtitle">
+          在任意网页选中文字或悬停大图即可弹出胶囊工具就地摘录、分组与写备注；一键剥离导航栏与广告提取纯净长文，支持按字数长度与时间排序、批量编辑并无缝导出至 Obsidian 与 Notion。
+        </p>
+
+        <div class="hero-cta-group">
+          <a
+            href="./downloads/smart-clipper-v1.0.0.zip"
+            download="smart-clipper-v1.0.0.zip"
+            class="btn btn-primary"
+          >
+            ⬇️ 下载 Chrome 扩展安装包 (.zip)
+          </a>
+          <a href="#playground" class="btn btn-secondary">
+            🎯 免安装 · 直接在下方划词试玩 ↓
+          </a>
+        </div>
+
+        <div class="metrics-bar">
+          <div class="metric-item">
+            <strong>100% 本地</strong>
+            <span>零服务器上传 · 隐私绝对可控</span>
+          </div>
+          <div class="metric-item">
+            <strong>GB 级存储</strong>
+            <span>IndexedDB 突破 10MB 限制</span>
+          </div>
+          <div class="metric-item">
+            <strong>#:~:text=</strong>
+            <span>点击来源自动高亮定位原句</span>
+          </div>
+          <div class="metric-item">
+            <strong>.MD &amp; .ZIP</strong>
+            <span>支持离线图片包与 YAML 导出</span>
+          </div>
+        </div>
+
+        <!-- Hero Visual Mockup -->
+        <div class="hero-visual">
+          <div class="browser-frame">
+            <div class="browser-topbar">
+              <div class="traffic-dots">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="address-pill">
+                chrome-extension://smart-clipper/dashboard.html
+              </div>
+            </div>
+            <img
+              src="./screenshots/dashboard-overview.png"
+              alt="Smart Clipper 全屏管理工作台界面"
+            />
+          </div>
+
+          <div class="floating-popup-card">
+            <img
+              src="./screenshots/popup-ui.png"
+              alt="Smart Clipper 快捷 Popup 面板"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Interactive Playground -->
+    <section id="playground" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Live Interactive Sandbox</span>
+          <h2>不用安装，现在就在下面划选文字试试</h2>
+          <p>
+            用鼠标划选左侧模拟文章中的任意句子、将鼠标移入架构插图，或点击「一键净化摘录整页」，右侧实时模拟侧边栏的收录、排序与一键复制 Markdown 体验。
+          </p>
+        </div>
+
+        <div class="playground-grid">
+          <!-- Left: Simulated Webpage -->
+          <div class="mock-webpage">
+            <div class="pane-toolbar">
+              <span class="pane-title">🌐 模拟网页：现代知识工作流周刊</span>
+              <button
+                id="demo-clip-fullpage"
+                type="button"
+                class="btn btn-sm btn-primary"
+              >
+                📄 一键净化摘录整页正文
+              </button>
+            </div>
+
+            <div id="demo-article-area" class="mock-article-body">
+              <div id="demo-ad-top" class="mock-noisy-ad">
+                <span>🔥 <strong>侧边栏促销广告噪音</strong>：双十二云服务器限时立减 500 元！</span>
+                <span>[整页净化时自动剔除]</span>
+              </div>
+
+              <div id="demo-clean-target" class="mock-article-content">
+                <h3>为什么网页摘录工具应当坚持「离线优先」？</h3>
+                <p>
+                  许多云端收藏夹在几年后关停或网页链接失效时，留给用户的只有满屏的 404。<strong>Smart Clipper</strong> 在划词与摘图瞬间即将富文本链接、代码块以及图片的二进制 <code>Blob</code> 持久化至浏览器本地 <code>IndexedDB</code> 中。
+                </p>
+
+                <div id="demo-figure-box" class="demo-figure">
+                  <button
+                    id="demo-clip-image-btn"
+                    type="button"
+                    class="demo-img-clip-btn"
+                  >
+                    🖼️ 摘录图片
+                  </button>
+                  <div class="demo-figure-diagram">
+                    <span class="diagram-node">Shadow DOM 划词/摘图</span>
+                    <span>→</span>
+                    <span class="diagram-node">Readability 正文净化</span>
+                    <span>→</span>
+                    <span class="diagram-node">IndexedDB &amp; Markdown</span>
+                  </div>
+                  <div style="font-size: 0.76rem; opacity: 0.8">
+                    图 1：将鼠标悬停在此插图上，体验右上角浮现的「摘录图片」按钮
+                  </div>
+                </div>
+
+                <p>
+                  当你需要写作输出时，无论是按<strong>字数长度筛选长文深度阅读</strong>，还是多选条目一键打包导出适配 Obsidian 的 Markdown 文档，一切都在毫秒级响应中完成。
+                </p>
+              </div>
+
+              <div id="demo-ad-bottom" class="mock-noisy-ad" style="margin-top: 14px; margin-bottom: 0">
+                <span>💬 <strong>热门评论区灌水噪音</strong>：前排抢沙发！关注公众号抽奖领福利...</span>
+                <span>[整页净化时自动剔除]</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Simulated Side Panel -->
+          <div class="mock-sidepanel">
+            <div class="pane-toolbar">
+              <span class="pane-title">
+                📚 Smart Clipper 侧边栏
+                <span id="demo-count-badge" class="version-pill">2 条</span>
+              </span>
+              <button
+                id="demo-export-btn"
+                type="button"
+                class="btn btn-sm btn-secondary"
+              >
+                📥 导出全部 .md
+              </button>
+            </div>
+
+            <div class="sidepanel-controls">
+              <div class="filter-tabs">
+                <button type="button" class="filter-tab active" data-filter="all">
+                  全部
+                </button>
+                <button type="button" class="filter-tab" data-filter="fav">
+                  ⭐ 收藏
+                </button>
+              </div>
+
+              <select id="demo-sort-select" class="sort-select" aria-label="排序方式">
+                <option value="time-desc">时间：最新优先</option>
+                <option value="time-asc">时间：最早优先</option>
+                <option value="length-desc">长度：从长到短</option>
+                <option value="length-asc">长度：从短到长</option>
+              </select>
+            </div>
+
+            <div id="demo-clips-container" class="demo-clips-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Floating Selection Pill for Playground -->
+    <div id="demo-floating-pill" class="demo-floating-pill hidden">
+      <button id="demo-btn-clip" type="button" class="demo-pill-btn primary">
+        ✂️ 摘录
+      </button>
+      <button id="demo-btn-star" type="button" class="demo-pill-btn">
+        ⭐ 摘录并收藏
+      </button>
+      <button id="demo-btn-note" type="button" class="demo-pill-btn">
+        📝 +加备注
+      </button>
+    </div>
+
+    <!-- Bento Grid Core Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Built for Deep Readers</span>
+          <h2>从碎片灵感到整篇长文，一处收纳</h2>
+          <p>
+            深入打磨真实网页环境下的每一个痛点：样式隔离、防盗链图片、懒加载还原、输入框免打扰与双链笔记导出。
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <div class="bento-card bento-span-2">
+            <div class="bento-icon">✂️</div>
+            <h3>Shadow DOM 划词摘录 &amp; 网页就地分组批注</h3>
+            <p>
+              选中文本瞬间弹出独立样式隔离的悬浮胶囊，不仅提取纯文本，更自动将选区内的<strong>超链接、加粗、行内代码与混排图片</strong>高保真转换为 Markdown。无需切出当前阅读页面，即可在悬浮抽屉内当场选定分组、打星标、添加标签与记录灵感备注。
+            </p>
+            <div class="feature-tags">
+              <span>ShadowRoot 零样式污染</span>
+              <span>输入框与编辑器自动避让</span>
+              <span>单站点免打扰黑名单</span>
+            </div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-icon">🖼️</div>
+            <h3>大图悬停摘录 &amp; 离线防裂图</h3>
+            <p>
+              自动过滤小于 <code>120px</code> 的网页头像与小图标，鼠标悬停内容大图右上角即可一键摘录，并由后台自动抓取二进制 <code>Blob</code> 离线缓存，彻底告别防盗链裂图。
+            </p>
+            <div class="feature-tags">
+              <span>尺寸阈值可调</span>
+              <span>右键菜单兜底</span>
+            </div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-icon">🧹</div>
+            <h3>Readability 整页正文净化</h3>
+            <p>
+              采用 Firefox 阅读模式同款算法，克隆 DOM 还原公众号/知乎等懒加载图片，精准剥离导航栏、页脚、侧边栏促销广告与评论噪音，完整保留代码块语言与 GFM 表格。
+            </p>
+            <div class="feature-tags">
+              <span>懒加载图片还原</span>
+              <span>保留代码块语法高亮标识</span>
+            </div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-icon">🎯</div>
+            <h3>原文高亮精准定位回溯</h3>
+            <p>
+              保存划词时自动生成浏览器原生 <code>#:~:text=</code> 文本片段锚点。日后点击摘录卡片上的来源链接，Chrome 会自动滚动并高亮标黄原网页当时摘录的那段话。
+            </p>
+            <div class="feature-tags">
+              <span>Scroll-to-Text Fragment</span>
+              <span>支持 SPA 路由页面</span>
+            </div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-icon">🗂️</div>
+            <h3>分组、多维排序与批量导出</h3>
+            <p>
+              支持自定义颜色分组、<code>#多标签</code>、来源域名聚合与全文即时搜索；支持按<strong>字数长度</strong>或<strong>摘录时间</strong>升降序排列，多选即可批量改组、导出 <code>.md</code> 或含离线图片的 <code>.zip</code> 包。
+            </p>
+            <div class="feature-tags">
+              <span>Obsidian YAML 预设</span>
+              <span>软删除回收站</span>
+              <span>JSON 全量备份迁移</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Authentic UI Screenshots Gallery -->
+    <section id="showcase" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Authentic UI Showcase</span>
+          <h2>双形态界面，兼顾「边看边记」与「深度整理」</h2>
+          <p>所有截图均来自 Chrome 浏览器实机加载运行画面，支持跟随系统自动切换浅色与深色模式。</p>
+        </div>
+
+        <div class="gallery-tabs" id="gallery-tabs">
+          <button
+            type="button"
+            class="gallery-tab active"
+            data-img="./screenshots/floating-drawer.png"
+            data-desc="在网页选中文本后直接展开快捷抽屉：无需离开当前页面即可选定分组、打星标、添加标签并记录阅读批注。"
+          >
+            01. 网页划词与就地备注
+          </button>
+          <button
+            type="button"
+            class="gallery-tab"
+            data-img="./screenshots/image-hover.png"
+            data-desc="鼠标移入正文插图自动浮现摘录按钮（智能跳过左上角 32px 作者小头像），点击即可离线缓存原图。"
+          >
+            02. 大图智能识别摘录
+          </button>
+          <button
+            type="button"
+            class="gallery-tab"
+            data-img="./screenshots/sidepanel-ui.png"
+            data-desc="Chrome 原生 Side Panel 侧边栏模式：固定在网页右侧对照阅读，支持一键复制带来源链接与备注的 Markdown。"
+          >
+            03. Side Panel 对照侧边栏
+          </button>
+          <button
+            type="button"
+            class="gallery-tab"
+            data-img="./screenshots/batch-edit.png"
+            data-desc="全屏工作台批量管理模式：支持全选/反选、批量移动分组、批量打标签，以及一键打包导出 .md 或含离线图片的 .zip。"
+          >
+            04. 全屏工作台与批量导出
+          </button>
+          <button
+            type="button"
+            class="gallery-tab"
+            data-img="./screenshots/dark-settings.png"
+            data-desc="内置深色主题与可自由定制的 Markdown 复制模板（含标准引用、Obsidian Callout、极简三种一键预设与实时预览）。"
+          >
+            05. 深色模式与模板定制
+          </button>
+        </div>
+
+        <div class="gallery-stage">
+          <div class="gallery-image-wrap">
+            <img
+              id="gallery-active-img"
+              src="./screenshots/floating-drawer.png"
+              alt="Smart Clipper 功能界面实拍"
+            />
+          </div>
+          <div class="gallery-caption">
+            <span id="gallery-active-desc">
+              在网页选中文本后直接展开快捷抽屉：无需离开当前页面即可选定分组、打星标、添加标签并记录阅读批注。
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Keyboard Shortcuts -->
+    <section id="shortcuts" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Keyboard First</span>
+          <h2>双手不离键盘的全局快捷键</h2>
+          <p>除鼠标悬浮按钮与浏览器右键菜单外，随时可通过快捷键完成采集（可在 Chrome 扩展快捷键设置中自定义）。</p>
+        </div>
+
+        <div class="shortcuts-grid">
+          <div class="shortcut-card">
+            <div class="keycaps">
+              <kbd>Alt</kbd> <span>+</span> <kbd>S</kbd>
+            </div>
+            <h3>快速摘录选中文本</h3>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin: 6px 0 0">
+              即使在部分拦截鼠标事件的特殊网页，也能一键将选区保存为富文本 Markdown。
+            </p>
+          </div>
+
+          <div class="shortcut-card">
+            <div class="keycaps">
+              <kbd>Alt</kbd> <span>+</span> <kbd>P</kbd>
+            </div>
+            <h3>一键净化摘录整页</h3>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin: 6px 0 0">
+              静默剔除当前网页头尾导航、广告与侧边栏，将纯净正文全文收入摘录库。
+            </p>
+          </div>
+
+          <div class="shortcut-card">
+            <div class="keycaps">
+              <kbd>Alt</kbd> <span>+</span> <kbd>B</kbd>
+            </div>
+            <h3>唤起摘录侧边栏</h3>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin: 6px 0 0">
+              随时在浏览器右侧展开 Smart Clipper 侧边栏，边查资料边检索复制历史引用。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Step Installation Guide -->
+    <section id="install" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Quick Setup</span>
+          <h2>30 秒安装到你的 Chrome 浏览器</h2>
+          <p>支持 Google Chrome、Microsoft Edge、Arc、Brave 等所有基于 Chromium 内核的现代浏览器。</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3>下载并解压扩展包</h3>
+            <p style="color: var(--text-secondary); font-size: 0.9rem">
+              点击下方按钮下载预编译好的扩展压缩包并解压到本地任意文件夹（或直接使用源码目录中的 <code>dist</code> 文件夹）。
+            </p>
+            <div style="margin-top: 16px">
+              <a
+                href="./downloads/smart-clipper-v1.0.0.zip"
+                download="smart-clipper-v1.0.0.zip"
+                class="btn btn-sm btn-primary"
+              >
+                ⬇️ 下载 smart-clipper-v1.0.0.zip
+              </a>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3>开启扩展开发者模式</h3>
+            <p style="color: var(--text-secondary); font-size: 0.9rem">
+              复制下方地址并在浏览器新标签页粘贴访问，打开页面右上角的<strong>「开发者模式」</strong>开关。
+            </p>
+            <div class="code-copy-box">
+              <code>chrome://extensions/</code>
+              <button
+                id="copy-ext-url"
+                type="button"
+                class="btn btn-sm btn-secondary"
+                style="padding: 4px 10px; font-size: 0.76rem"
+              >
+                复制地址
+              </button>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3>加载解压目录即可使用</h3>
+            <p style="color: var(--text-secondary); font-size: 0.9rem">
+              点击左上角<strong>「加载已解压的扩展程序」</strong>，选择刚刚解压的文件夹，将 Smart Clipper 固定到浏览器工具栏即可开始摘录！
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <img src="./logo.png" alt="" style="width: 24px; height: 24px; border-radius: 6px" />
+          <strong>Smart Clipper</strong>
+          <span>· 本地离线优先的 Chrome 网页图文与正文摘录助手</span>
+        </div>
+        <div>
+          Manifest V3 · IndexedDB · Readability ·
+          <a
+            href="https://github.com/kar1yu/smart-clipper"
+            target="_blank"
+            rel="noopener noreferrer"
+            style="color: var(--brand-400); text-decoration: none"
+          >GitHub 开源仓库 ↗</a>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Notification Toast -->
+    <div id="site-toast" class="site-toast hidden"></div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
