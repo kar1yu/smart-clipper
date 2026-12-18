@@ -7,7 +7,7 @@
 一款基于 **Chrome Manifest V3** 的本地离线优先网页摘录与知识沉淀扩展：支持**划词与图片悬浮摘录、一键剥离头尾/广告提取整页正文、分组批注收藏、按长度与时间双向排序、批量编辑**以及**导出为 Markdown / 离线图片 ZIP 包 / 全量 JSON 备份**。
 
 - 🌐 **官方主页（含免安装在线划词交互试玩）**：[https://kar1yu.github.io/smart-clipper/](https://kar1yu.github.io/smart-clipper/)
-- 📦 **直接下载预编译扩展包 (.zip)**：[smart-clipper-v1.0.0.zip](https://kar1yu.github.io/smart-clipper/downloads/smart-clipper-v1.0.0.zip)
+- 📦 **GitHub Releases 下载预编译扩展包 (.zip)**：[v1.0.0 Release · smart-clipper-v1.0.0.zip](https://github.com/kar1yu/smart-clipper/releases/latest/download/smart-clipper-v1.0.0.zip)
 
 ---
 
@@ -25,7 +25,7 @@
 
 ## 🚀 快速安装到 Chrome / Edge
 
-1. 下载最新 [smart-clipper-v1.0.0.zip](https://kar1yu.github.io/smart-clipper/downloads/smart-clipper-v1.0.0.zip) 并解压到本地文件夹（或克隆本仓库执行 `npm install && npm run build` 生成 `dist/` 目录）。
+1. 前往 [GitHub Releases](https://github.com/kar1yu/smart-clipper/releases) 下载最新 [smart-clipper-v1.0.0.zip](https://github.com/kar1yu/smart-clipper/releases/latest/download/smart-clipper-v1.0.0.zip) 并解压到本地文件夹（或克隆本仓库执行 `npm install && npm run build` 生成 `dist/` 目录）。
 2. 在浏览器地址栏访问 `chrome://extensions/` 并打开右上角 **开发者模式（Developer mode）**。
 3. 点击左上角 **加载已解压的扩展程序（Load unpacked）**，选择解压后的目录（或源码下的 `dist` 目录）即可使用。
 
