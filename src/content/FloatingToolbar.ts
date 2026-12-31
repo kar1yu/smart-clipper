@@ -1,4 +1,10 @@
-import type { ClipGroup, QuickUpdateClipPayload } from '../shared/types';
+import type {
+  ClipGroup,
+  ClipItem,
+  HighlightColor,
+  ImageHoverCorner,
+  QuickUpdateClipPayload,
+} from '../shared/types';
 
 export interface FloatingToolbarCallbacks {
   onClipSelection: (options?: {
@@ -6,7 +12,12 @@ export interface FloatingToolbarCallbacks {
     note?: string;
     groupId?: string;
     tags?: string[];
+    highlightColor?: HighlightColor;
   }) => Promise<string | null>;
+  onClipAndTranslate: (options?: {
+    groupId?: string;
+    highlightColor?: HighlightColor;
+  }) => Promise<{ ok: boolean; id?: string; translated?: boolean; error?: string }>;
   onQuickUpdateClip: (payload: QuickUpdateClipPayload) => Promise<void>;
   onClipImage: (
     img: HTMLImageElement,
@@ -14,7 +25,15 @@ export interface FloatingToolbarCallbacks {
   ) => Promise<string | null>;
   onDisableCurrentDomain: () => Promise<void>;
   onOpenSidePanel: () => void;
+  onChangeHighlightColor?: (clipId: string, color: HighlightColor) => Promise<void>;
 }
+
+const HIGHLIGHT_COLORS: Array<{ key: HighlightColor; hex: string; label: string }> = [
+  { key: 'yellow', hex: '#fde047', label: '明黄高亮' },
+  { key: 'green', hex: '#6ee7b7', label: '薄荷绿高亮' },
+  { key: 'blue', hex: '#93c5fd', label: '天蓝高亮' },
+  { key: 'pink', hex: '#f9a8d4', label: '樱花粉高亮' },
+];
 
 const SHADOW_CSS = `
 :host {
@@ -45,7 +64,7 @@ const SHADOW_CSS = `
   box-shadow: 0 12px 30px -6px rgba(0, 0, 0, 0.42), 0 4px 10px -2px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(10px);
   animation: scFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
-  max-width: 320px;
+  max-width: 360px;
 }
 @keyframes scFadeIn {
   from { opacity: 0; transform: translateY(4px) scale(0.97); }
@@ -64,12 +83,12 @@ const SHADOW_CSS = `
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
-  padding: 6px 10px;
+  padding: 6px 9px;
   border-radius: 8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
@@ -98,6 +117,15 @@ const SHADOW_CSS = `
 .sc-btn-icon.active {
   color: #fbbf24;
 }
+.sc-btn-close {
+  padding: 6px 7px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.sc-btn-close:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
 .sc-divider {
   width: 1px;
   height: 16px;
@@ -110,12 +138,35 @@ const SHADOW_CSS = `
   gap: 7px;
   padding: 6px 4px 3px;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
-  width: 268px;
+  width: 286px;
 }
 .sc-field-row {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+.sc-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.sc-color-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.sc-color-dot:hover {
+  transform: scale(1.15);
+}
+.sc-color-dot.selected {
+  border-color: #ffffff;
+  transform: scale(1.18);
 }
 .sc-select, .sc-input, .sc-textarea {
   width: 100%;
@@ -165,6 +216,37 @@ const SHADOW_CSS = `
   animation: scFadeIn 0.12s ease;
 }
 
+/* Highlight hover tooltip */
+.sc-hl-tooltip {
+  position: fixed;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: 11px;
+  padding: 9px 12px;
+  font-size: 12px;
+  max-width: 300px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  animation: scFadeIn 0.12s ease;
+}
+.sc-hl-note {
+  color: #fde68a;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sc-hl-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* Bottom-right Toast */
 .sc-toast {
   position: fixed;
@@ -183,7 +265,7 @@ const SHADOW_CSS = `
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(10px);
   animation: scFadeIn 0.18s ease;
-  max-width: 360px;
+  max-width: 380px;
 }
 .sc-toast-link {
   background: rgba(99, 102, 241, 0.25);
@@ -207,6 +289,7 @@ export class FloatingToolbar {
   private shadow: ShadowRoot;
   private pillEl: HTMLDivElement;
   private imgBtnEl: HTMLDivElement;
+  private hlTooltipEl: HTMLDivElement;
   private toastEl: HTMLDivElement;
 
   private callbacks: FloatingToolbarCallbacks;
@@ -214,13 +297,18 @@ export class FloatingToolbar {
 
   private activeClipId: string | null = null;
   private isFavoriteDraft = false;
+  private selectedColor: HighlightColor = 'yellow';
   private isDrawerOpen = false;
   private currentHoveredImage: HTMLImageElement | null = null;
+  private currentImageCorner: ImageHoverCorner = 'top-right';
+  private dismissedImages = new WeakSet<HTMLImageElement>();
   private hideImgTimer: number | null = null;
+  private hideHlTimer: number | null = null;
   private toastTimer: number | null = null;
 
   // Sub-elements inside selection pill
   private mainSaveBtn!: HTMLButtonElement;
+  private translateBtn!: HTMLButtonElement;
   private starBtn!: HTMLButtonElement;
   private expandBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -229,6 +317,7 @@ export class FloatingToolbar {
   private tagsInputEl!: HTMLInputElement;
   private noteInputEl!: HTMLTextAreaElement;
   private drawerSaveBtn!: HTMLButtonElement;
+  private colorDotBtns: HTMLButtonElement[] = [];
 
   constructor(callbacks: FloatingToolbarCallbacks) {
     this.callbacks = callbacks;
@@ -246,10 +335,12 @@ export class FloatingToolbar {
 
     this.pillEl = this.buildSelectionPill();
     this.imgBtnEl = this.buildImageHoverOverlay();
+    this.hlTooltipEl = this.buildHighlightTooltip();
     this.toastEl = this.buildToast();
 
     this.shadow.appendChild(this.pillEl);
     this.shadow.appendChild(this.imgBtnEl);
+    this.shadow.appendChild(this.hlTooltipEl);
     this.shadow.appendChild(this.toastEl);
 
     (document.documentElement || document.body).appendChild(this.host);
@@ -297,8 +388,14 @@ export class FloatingToolbar {
     this.expandBtn = document.createElement('button');
     this.expandBtn.className = 'sc-btn';
     this.expandBtn.innerHTML = `<span>📝</span><span>备注/分组</span>`;
-    this.expandBtn.title = '选择分组并添加备注';
+    this.expandBtn.title = '选择分组、高亮颜色并添加备注';
     this.expandBtn.addEventListener('click', () => this.toggleDrawer());
+
+    this.translateBtn = document.createElement('button');
+    this.translateBtn.className = 'sc-btn';
+    this.translateBtn.innerHTML = `<span>🌐</span><span>译文</span>`;
+    this.translateBtn.title = 'AI 双语翻译对照摘录';
+    this.translateBtn.addEventListener('click', () => this.handleTranslateClip());
 
     const divider = document.createElement('div');
     divider.className = 'sc-divider';
@@ -314,7 +411,14 @@ export class FloatingToolbar {
       this.showToast('已在此网站隐藏悬浮按钮（可在扩展图标中重新开启）');
     });
 
-    row.append(this.mainSaveBtn, this.starBtn, this.expandBtn, divider, this.muteBtn);
+    row.append(
+      this.mainSaveBtn,
+      this.starBtn,
+      this.expandBtn,
+      this.translateBtn,
+      divider,
+      this.muteBtn
+    );
 
     // Expandable quick drawer
     this.drawerEl = document.createElement('div');
@@ -333,6 +437,29 @@ export class FloatingToolbar {
     this.tagsInputEl.placeholder = '标签 (空格分隔)';
 
     fieldRow.append(this.groupSelectEl, this.tagsInputEl);
+
+    // Highlight Color Picker Row
+    const colorRow = document.createElement('div');
+    colorRow.className = 'sc-color-row';
+    const colorLabel = document.createElement('span');
+    colorLabel.textContent = '荧光笔颜色：';
+    colorRow.appendChild(colorLabel);
+
+    this.colorDotBtns = HIGHLIGHT_COLORS.map((c) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = `sc-color-dot${c.key === this.selectedColor ? ' selected' : ''}`;
+      dot.style.backgroundColor = c.hex;
+      dot.title = c.label;
+      dot.addEventListener('click', () => {
+        this.selectedColor = c.key;
+        this.colorDotBtns.forEach((b, idx) => {
+          b.classList.toggle('selected', HIGHLIGHT_COLORS[idx].key === c.key);
+        });
+      });
+      colorRow.appendChild(dot);
+      return dot;
+    });
 
     this.noteInputEl = document.createElement('textarea');
     this.noteInputEl.className = 'sc-textarea';
@@ -357,7 +484,7 @@ export class FloatingToolbar {
     this.drawerSaveBtn.addEventListener('click', () => this.handleDrawerSave());
 
     footer.append(hint, this.drawerSaveBtn);
-    this.drawerEl.append(fieldRow, this.noteInputEl, footer);
+    this.drawerEl.append(fieldRow, colorRow, this.noteInputEl, footer);
 
     pill.append(row, this.drawerEl);
     return pill;
@@ -398,6 +525,9 @@ export class FloatingToolbar {
     overlay.addEventListener('mouseleave', () => {
       this.scheduleHideImageOverlay();
     });
+    overlay.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
 
     const clipImgBtn = document.createElement('button');
     clipImgBtn.className = 'sc-btn sc-btn-primary';
@@ -435,14 +565,126 @@ export class FloatingToolbar {
       this.hideImageOverlay(true);
     });
 
-    overlay.append(clipImgBtn, starImgBtn);
+    const closeImgBtn = document.createElement('button');
+    closeImgBtn.type = 'button';
+    closeImgBtn.className = 'sc-btn sc-btn-icon sc-btn-close';
+    closeImgBtn.textContent = '✕';
+    closeImgBtn.title = '关闭此图片的悬浮按钮';
+    closeImgBtn.setAttribute('aria-label', '关闭此图片的悬浮按钮');
+    closeImgBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.currentHoveredImage) {
+        this.dismissedImages.add(this.currentHoveredImage);
+      }
+      this.hideImageOverlay(true);
+    });
+
+    overlay.append(clipImgBtn, starImgBtn, closeImgBtn);
     return overlay;
+  }
+
+  private buildHighlightTooltip(): HTMLDivElement {
+    const tip = document.createElement('div');
+    tip.className = 'sc-hl-tooltip sc-hidden';
+    tip.addEventListener('mouseenter', () => {
+      if (this.hideHlTimer) {
+        window.clearTimeout(this.hideHlTimer);
+        this.hideHlTimer = null;
+      }
+    });
+    tip.addEventListener('mouseleave', () => {
+      this.scheduleHideHighlightTooltip();
+    });
+    tip.addEventListener('mousedown', (e) => e.stopPropagation());
+    return tip;
   }
 
   private buildToast(): HTMLDivElement {
     const toast = document.createElement('div');
     toast.className = 'sc-toast sc-hidden';
     return toast;
+  }
+
+  public showHighlightTooltip(rect: DOMRect, clip: ClipItem): void {
+    if (this.hideHlTimer) {
+      window.clearTimeout(this.hideHlTimer);
+      this.hideHlTimer = null;
+    }
+
+    this.hlTooltipEl.innerHTML = '';
+
+    const noteEl = document.createElement('div');
+    noteEl.className = 'sc-hl-note';
+    noteEl.textContent = clip.note?.trim()
+      ? `💡 备注：${clip.note.trim()}`
+      : '📌 已摘录此句（可在侧边栏添加备注）';
+    this.hlTooltipEl.appendChild(noteEl);
+
+    const footer = document.createElement('div');
+    footer.className = 'sc-hl-footer';
+
+    const dotsWrap = document.createElement('div');
+    dotsWrap.className = 'sc-color-row';
+    HIGHLIGHT_COLORS.forEach((c) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = `sc-color-dot${(clip.highlightColor || 'yellow') === c.key ? ' selected' : ''}`;
+      dot.style.backgroundColor = c.hex;
+      dot.title = c.label;
+      dot.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await this.callbacks.onChangeHighlightColor?.(clip.id, c.key);
+        this.hideHighlightTooltip(true);
+      });
+      dotsWrap.appendChild(dot);
+    });
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sc-toast-link';
+    openBtn.textContent = '侧边栏查看';
+    openBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideHighlightTooltip(true);
+      this.callbacks.onOpenSidePanel();
+    });
+
+    footer.append(dotsWrap, openBtn);
+    this.hlTooltipEl.appendChild(footer);
+
+    this.hlTooltipEl.classList.remove('sc-hidden');
+    const tipRect = this.hlTooltipEl.getBoundingClientRect();
+    const width = tipRect.width || 240;
+    const height = tipRect.height || 72;
+
+    const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left));
+    let top = rect.top - height - 8;
+    if (top < 10) {
+      top = Math.min(window.innerHeight - height - 12, rect.bottom + 8);
+    }
+
+    this.hlTooltipEl.style.left = `${Math.round(left)}px`;
+    this.hlTooltipEl.style.top = `${Math.round(top)}px`;
+  }
+
+  public scheduleHideHighlightTooltip(): void {
+    if (this.hideHlTimer) window.clearTimeout(this.hideHlTimer);
+    this.hideHlTimer = window.setTimeout(() => {
+      this.hideHighlightTooltip(true);
+    }, 220);
+  }
+
+  public hideHighlightTooltip(immediate = false): void {
+    if (immediate) {
+      if (this.hideHlTimer) {
+        window.clearTimeout(this.hideHlTimer);
+        this.hideHlTimer = null;
+      }
+      this.hlTooltipEl.classList.add('sc-hidden');
+    } else {
+      this.scheduleHideHighlightTooltip();
+    }
   }
 
   public showSelectionPill(rect: DOMRect): void {
@@ -455,14 +697,15 @@ export class FloatingToolbar {
 
     this.mainSaveBtn.className = 'sc-btn sc-btn-primary';
     this.mainSaveBtn.innerHTML = `<span>✂️</span><span>摘录</span>`;
+    this.translateBtn.innerHTML = `<span>🌐</span><span>译文</span>`;
+    this.translateBtn.disabled = false;
     this.starBtn.textContent = '☆';
     this.starBtn.classList.remove('active');
 
     this.pillEl.classList.remove('sc-hidden');
 
-    // Measure & clamp inside viewport
     const pillRect = this.pillEl.getBoundingClientRect();
-    const width = pillRect.width || 240;
+    const width = pillRect.width || 295;
     const height = pillRect.height || 40;
 
     let left = rect.left + rect.width / 2 - width / 2;
@@ -496,6 +739,7 @@ export class FloatingToolbar {
     const savedId = await this.callbacks.onClipSelection({
       isFavorite: this.isFavoriteDraft,
       groupId: this.groupSelectEl.value,
+      highlightColor: this.selectedColor,
     });
     if (savedId) {
       this.activeClipId = savedId;
@@ -508,6 +752,33 @@ export class FloatingToolbar {
     }
   }
 
+  private async handleTranslateClip(): Promise<void> {
+    this.translateBtn.disabled = true;
+    this.translateBtn.innerHTML = `<span>⏳</span><span>翻译中</span>`;
+    try {
+      const res = await this.callbacks.onClipAndTranslate({
+        groupId: this.groupSelectEl.value,
+        highlightColor: this.selectedColor,
+      });
+      if (res.ok && res.id) {
+        this.activeClipId = res.id;
+        this.mainSaveBtn.className = 'sc-btn sc-btn-success';
+        this.mainSaveBtn.innerHTML = `<span>✓</span><span>已保存 · 查看</span>`;
+        if (res.translated) {
+          this.showToast('已保存原文 + 双语译文对照摘录', true);
+        } else {
+          this.showToast(res.error || '已保存原文（可在设置中配置 AI 开启自动翻译）', true);
+        }
+        this.hideSelectionPill();
+      } else {
+        this.showToast(res.error || '翻译摘录失败');
+      }
+    } finally {
+      this.translateBtn.disabled = false;
+      this.translateBtn.innerHTML = `<span>🌐</span><span>译文</span>`;
+    }
+  }
+
   private async handleToggleStar(): Promise<void> {
     this.isFavoriteDraft = !this.isFavoriteDraft;
     this.starBtn.textContent = this.isFavoriteDraft ? '★' : '☆';
@@ -517,6 +788,7 @@ export class FloatingToolbar {
       const savedId = await this.callbacks.onClipSelection({
         isFavorite: this.isFavoriteDraft,
         groupId: this.groupSelectEl.value,
+        highlightColor: this.selectedColor,
       });
       if (savedId) {
         this.activeClipId = savedId;
@@ -536,7 +808,6 @@ export class FloatingToolbar {
     this.drawerEl.classList.toggle('sc-hidden', !this.isDrawerOpen);
     if (this.isDrawerOpen) {
       this.drawerSaveBtn.textContent = this.activeClipId ? '更新备注与分组' : '保存摘录与备注';
-      // Ensure expanded drawer stays inside viewport vertically & horizontally
       const rect = this.pillEl.getBoundingClientRect();
       if (rect.right > window.innerWidth - 12) {
         this.pillEl.style.left = `${Math.max(12, window.innerWidth - rect.width - 12)}px`;
@@ -562,6 +833,7 @@ export class FloatingToolbar {
         groupId,
         note,
         tags,
+        highlightColor: this.selectedColor,
       });
       if (id) {
         this.showToast('已保存摘录与备注', true);
@@ -573,13 +845,20 @@ export class FloatingToolbar {
         note,
         tags,
         isFavorite: this.isFavoriteDraft,
+        highlightColor: this.selectedColor,
       });
       this.showToast('备注与分组已更新', true);
     }
     this.hideSelectionPill();
   }
 
-  public showImageOverlay(img: HTMLImageElement): void {
+  public showImageOverlay(
+    img: HTMLImageElement,
+    corner: ImageHoverCorner = 'top-right'
+  ): void {
+    if (this.dismissedImages.has(img)) {
+      return;
+    }
     if (this.hideImgTimer) {
       window.clearTimeout(this.hideImgTimer);
       this.hideImgTimer = null;
@@ -595,11 +874,21 @@ export class FloatingToolbar {
     }
 
     this.currentHoveredImage = img;
+    this.currentImageCorner = corner;
     this.imgBtnEl.classList.remove('sc-hidden');
 
-    const btnWidth = this.imgBtnEl.getBoundingClientRect().width || 124;
-    const top = Math.max(8, rect.top + 8);
-    const left = Math.min(window.innerWidth - btnWidth - 10, Math.max(8, rect.right - btnWidth - 8));
+    const overlayRect = this.imgBtnEl.getBoundingClientRect();
+    const btnWidth = overlayRect.width || 152;
+    const btnHeight = overlayRect.height || 36;
+
+    const isBottom = corner === 'bottom-left' || corner === 'bottom-right';
+    const isLeft = corner === 'top-left' || corner === 'bottom-left';
+
+    const rawTop = isBottom ? rect.bottom - btnHeight - 8 : rect.top + 8;
+    const rawLeft = isLeft ? rect.left + 8 : rect.right - btnWidth - 8;
+
+    const top = Math.min(window.innerHeight - btnHeight - 8, Math.max(8, rawTop));
+    const left = Math.min(window.innerWidth - btnWidth - 10, Math.max(8, rawLeft));
 
     this.imgBtnEl.style.top = `${Math.round(top)}px`;
     this.imgBtnEl.style.left = `${Math.round(left)}px`;
@@ -627,7 +916,7 @@ export class FloatingToolbar {
 
   public repositionImageOverlay(): void {
     if (this.currentHoveredImage && !this.imgBtnEl.classList.contains('sc-hidden')) {
-      this.showImageOverlay(this.currentHoveredImage);
+      this.showImageOverlay(this.currentHoveredImage, this.currentImageCorner);
     }
   }
 

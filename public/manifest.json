@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Smart Clipper - 网页图文与正文摘录助手",
   "short_name": "Smart Clipper",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "划词与图片悬浮摘录、一键净化提取整页正文、分组备注收藏、按长度/时间排序、批量编辑与 Markdown 导出。",
   "icons": {
     "16": "icons/icon-16.png",

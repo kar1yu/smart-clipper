@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Copy,
   Download,
+  Files,
   FolderInput,
   RotateCcw,
   Star,
@@ -29,6 +30,7 @@ interface BatchToolbarProps {
   onBatchCopyMarkdown: () => Promise<void>;
   onBatchExportMarkdown: () => void;
   onBatchExportZip: () => Promise<void>;
+  onBatchExportIndividualZip: () => Promise<void>;
   onBatchDelete: () => void;
   onBatchRestore: () => void;
   onBatchHardDelete: () => void;
@@ -48,6 +50,7 @@ export const BatchToolbar: React.FC<BatchToolbarProps> = ({
   onBatchCopyMarkdown,
   onBatchExportMarkdown,
   onBatchExportZip,
+  onBatchExportIndividualZip,
   onBatchDelete,
   onBatchRestore,
   onBatchHardDelete,
@@ -57,6 +60,7 @@ export const BatchToolbar: React.FC<BatchToolbarProps> = ({
   const [tagText, setTagText] = useState('');
   const [copiedBatch, setCopiedBatch] = useState(false);
   const [zipping, setZipping] = useState(false);
+  const [splitZipping, setSplitZipping] = useState(false);
 
   const handleCopy = async () => {
     await onBatchCopyMarkdown();
@@ -70,6 +74,15 @@ export const BatchToolbar: React.FC<BatchToolbarProps> = ({
       await onBatchExportZip();
     } finally {
       setZipping(false);
+    }
+  };
+
+  const handleSplitZip = async () => {
+    setSplitZipping(true);
+    try {
+      await onBatchExportIndividualZip();
+    } finally {
+      setSplitZipping(false);
     }
   };
 
@@ -251,10 +264,22 @@ export const BatchToolbar: React.FC<BatchToolbarProps> = ({
               type="button"
               disabled={selectedCount === 0 || zipping}
               onClick={handleZip}
-              title="导出 Markdown 与本地离线缓存图片压缩包"
+              title="合并为单篇汇总 Markdown 并打包本地离线图片"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-40"
             >
               <Archive className="w-3.5 h-3.5" /> {zipping ? '打包中...' : '导出 .zip'}
+            </button>
+
+            {/* Export Individual Multi-File Markdown ZIP */}
+            <button
+              type="button"
+              disabled={selectedCount === 0 || splitZipping}
+              onClick={handleSplitZip}
+              title="将每条选中摘录拆分为独立命名的 .md 文件并附带离线图片打包"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-medium bg-emerald-700 text-white hover:bg-emerald-600 disabled:opacity-40"
+            >
+              <Files className="w-3.5 h-3.5" />{' '}
+              {splitZipping ? '拆分中...' : '独立多文件 .zip'}
             </button>
 
             {/* Batch Delete */}

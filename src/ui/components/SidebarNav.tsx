@@ -30,6 +30,7 @@ interface SidebarNavProps {
   onDeleteGroup: (id: string) => Promise<void>;
   onEmptyTrash: () => Promise<void>;
   onOpenSettings: () => void;
+  onDropClips?: (clipIds: string[], target: SidebarView) => Promise<void>;
 }
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
@@ -46,10 +47,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onDeleteGroup,
   onEmptyTrash,
   onOpenSettings,
+  onDropClips,
 }) => {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupColor, setNewGroupColor] = useState(GROUP_COLORS[0]);
+  const [dragOverTarget, setDragOverTarget] = useState<SidebarView | null>(null);
 
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -105,12 +108,42 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     setEditingGroupId(null);
   };
 
-  const navItemClass = (selected: boolean) =>
+  const navItemClass = (selected: boolean, target?: SidebarView) =>
     `w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
       selected
         ? 'bg-indigo-600 text-white shadow-sm'
         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80'
+    } ${
+      target && dragOverTarget === target
+        ? 'ring-2 ring-indigo-500 bg-indigo-50 dark:bg-indigo-950/70'
+        : ''
     }`;
+
+  const makeDropHandlers = (target: SidebarView) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes('application/x-smart-clipper-ids')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDragOverTarget(target);
+    },
+    onDragLeave: () => {
+      setDragOverTarget((cur) => (cur === target ? null : cur));
+    },
+    onDrop: async (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOverTarget(null);
+      const raw = e.dataTransfer.getData('application/x-smart-clipper-ids');
+      if (!raw || !onDropClips) return;
+      try {
+        const ids = JSON.parse(raw) as string[];
+        if (Array.isArray(ids) && ids.length > 0) {
+          await onDropClips(ids, target);
+        }
+      } catch {
+        // Ignore invalid drag payload
+      }
+    },
+  });
 
   return (
     <aside className="flex flex-col h-full bg-slate-100/80 dark:bg-slate-900/90 border-r border-slate-200 dark:border-slate-800 select-none">
@@ -149,7 +182,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             onClick={() => onSelectView('favorites')}
-            className={navItemClass(activeView === 'favorites')}
+            {...makeDropHandlers('favorites')}
+            className={navItemClass(activeView === 'favorites', 'favorites')}
           >
             <span className="inline-flex items-center gap-2">
               <Star className="w-4 h-4 text-amber-400" /> 星标收藏
@@ -160,7 +194,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             onClick={() => onSelectView('ungrouped')}
-            className={navItemClass(activeView === 'ungrouped')}
+            {...makeDropHandlers('ungrouped')}
+            className={navItemClass(activeView === 'ungrouped', 'ungrouped')}
           >
             <span className="inline-flex items-center gap-2">
               <Inbox className="w-4 h-4" /> 未分组
@@ -172,7 +207,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             <button
               type="button"
               onClick={() => onSelectView('trash')}
-              className={navItemClass(activeView === 'trash')}
+              {...makeDropHandlers('trash')}
+              className={navItemClass(activeView === 'trash', 'trash')}
             >
               <span className="inline-flex items-center gap-2">
                 <Trash2 className="w-4 h-4" /> 回收站
@@ -316,7 +352,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectView(viewKey)}
-                    className={navItemClass(isSelected)}
+                    {...makeDropHandlers(viewKey)}
+                    className={navItemClass(isSelected, viewKey)}
                   >
                     <span className="inline-flex items-center gap-2 min-w-0 truncate">
                       <span

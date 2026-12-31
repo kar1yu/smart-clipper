@@ -378,6 +378,107 @@ export async function exportClipsToZipBlob(
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
+export function sanitizeFilename(name: string): string {
+  const cleaned = (name || '')
+    .replace(/[\\/:*?"<>|\r\n]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .replace(/[-.\s]+$/, '');
+  return cleaned || 'clip';
+}
+
+export function formatSingleClipStandaloneMarkdown(
+  clip: ClipItem,
+  groupName: string,
+  settings: ExtensionSettings,
+  localAssetPath?: string
+): string {
+  const title = (clip.title || clip.sourceTitle || clip.contentPlain.slice(0, 32) || '未命名摘录')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+  const linkUrl =
+    settings.useHighlightUrlInCopy && clip.highlightUrl ? clip.highlightUrl : clip.sourceUrl;
+
+  const lines: string[] = [];
+  if (settings.exportIncludeFrontmatter) {
+    lines.push('---');
+    lines.push(`title: "${title.replace(/"/g, '\\"')}"`);
+    lines.push(`source: "${linkUrl}"`);
+    lines.push(`domain: "${clip.sourceDomain}"`);
+    lines.push(`group: "${groupName.replace(/"/g, '\\"')}"`);
+    lines.push(`favorite: ${clip.isFavorite}`);
+    lines.push(`char_count: ${clip.charCount}`);
+    lines.push(`created_at: "${new Date(clip.createdAt).toISOString()}"`);
+    if (clip.tags.length > 0) {
+      lines.push(`tags: [${clip.tags.map((t) => `"${t.replace(/"/g, '\\"')}"`).join(', ')}]`);
+    }
+    lines.push('---', '');
+  }
+
+  lines.push(`# ${title}`, '');
+  lines.push(
+    `> 来源：[${clip.sourceTitle || clip.sourceDomain}](${linkUrl}) ｜ 分组：${groupName} ｜ 摘录于 ${formatDateTime(clip.createdAt)}`,
+    ''
+  );
+
+  let mdBody = clip.contentMarkdown.trim();
+  if (localAssetPath && clip.imageUrl) {
+    mdBody = mdBody.split(clip.imageUrl).join(localAssetPath);
+    if (!mdBody.includes(localAssetPath)) {
+      mdBody = `![${title}](${localAssetPath})\n\n${mdBody}`.trim();
+    }
+  } else if (localAssetPath && !mdBody.includes(localAssetPath)) {
+    mdBody = `![${title}](${localAssetPath})\n\n${mdBody}`.trim();
+  }
+
+  lines.push(mdBody, '');
+
+  if (clip.note?.trim()) {
+    lines.push('## 我的备注', '', clip.note.trim(), '');
+  }
+
+  return lines.join('\n').trim() + '\n';
+}
+
+export async function exportIndividualClipsToZipBlob(
+  clips: ClipItem[],
+  groupsMap: Map<string, ClipGroup>,
+  settings: ExtensionSettings
+): Promise<Blob> {
+  const zip = new JSZip();
+  const assetsFolder = zip.folder('assets');
+
+  clips.forEach((clip, idx) => {
+    const groupName =
+      clip.groupId === 'ungrouped'
+        ? '未分组'
+        : groupsMap.get(clip.groupId)?.name || '未分组';
+    let localAssetPath: string | undefined;
+
+    if (clip.imageBlob && assetsFolder) {
+      const ext = guessImageExt(clip.imageMimeType || clip.imageBlob.type, clip.imageUrl);
+      const assetName = `clip-${idx + 1}-${clip.id.slice(0, 6)}.${ext}`;
+      assetsFolder.file(assetName, clip.imageBlob);
+      localAssetPath = `./assets/${assetName}`;
+    }
+
+    const baseName = sanitizeFilename(
+      clip.title || clip.sourceTitle || clip.contentPlain.slice(0, 28)
+    );
+    const mdFilename = `${String(idx + 1).padStart(2, '0')}-${baseName}-${clip.id.slice(0, 6)}.md`;
+    const mdContent = formatSingleClipStandaloneMarkdown(
+      clip,
+      groupName,
+      settings,
+      localAssetPath
+    );
+    zip.file(mdFilename, mdContent);
+  });
+
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+}
+
 export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

@@ -166,6 +166,7 @@ const TEST_ARTICLE_HTML = `<!doctype html>
 </html>`;
 
 async function startLocalTestServer() {
+  let webdavStore = '';
   const server = http.createServer((req, res) => {
     if (req.url === '/diagram.png') {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
@@ -176,6 +177,53 @@ async function startLocalTestServer() {
       res.writeHead(200, { 'Content-Type': 'image/png' });
       res.end(AVATAR_PNG);
       return;
+    }
+    if (req.url === '/v1/chat/completions' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        const isSummary = body.includes('suggestedGroup');
+        const reply = isSummary
+          ? JSON.stringify({
+              summary: 'AI 提炼：Shadow DOM 隔离样式，IndexedDB 突破存储上限。',
+              suggestedGroup: '技术与资料',
+              suggestedTags: ['AI摘要'],
+            })
+          : '智能剪藏器翻译测试结果';
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: reply } }],
+          })
+        );
+      });
+      return;
+    }
+    if (req.url === '/webdav/smart-clipper-sync.json') {
+      if (req.method === 'PUT') {
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+        });
+        req.on('end', () => {
+          webdavStore = body;
+          res.writeHead(201, { 'Content-Type': 'text/plain' });
+          res.end('Created');
+        });
+        return;
+      }
+      if (req.method === 'GET') {
+        if (!webdavStore) {
+          res.writeHead(404);
+          res.end('Not Found');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(webdavStore);
+        return;
+      }
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(TEST_ARTICLE_HTML);
@@ -364,7 +412,41 @@ async function runTests() {
       shadow.querySelector('.sc-img-overlay .sc-btn-primary').click();
     });
     await articlePage.waitForTimeout(750); // Allow Service Worker to fetch PNG Blob offline
-    report.push('✅ 图片尺寸阈值过滤（忽略 32px 小头像）与大图悬停摘录 + 离线 Blob 缓存通过');
+
+    // Verify close button on image hover overlay hides it and suppresses re-showing on same image
+    await articlePage.mouse.move(10, 10);
+    await articlePage.waitForTimeout(100);
+    await articlePage.locator('#content-diagram').hover();
+    await articlePage.waitForTimeout(200);
+    const reShownWithClose = await articlePage.evaluate(() => {
+      const shadow = document.getElementById('smart-clipper-root-host').shadowRoot;
+      const overlay = shadow.querySelector('.sc-img-overlay');
+      const closeBtn = shadow.querySelector('.sc-img-overlay .sc-btn-close');
+      return !overlay.classList.contains('sc-hidden') && Boolean(closeBtn);
+    });
+    assert.equal(reShownWithClose, true, 'Image hover overlay should reappear with close button');
+
+    await articlePage.evaluate(() => {
+      const shadow = document.getElementById('smart-clipper-root-host').shadowRoot;
+      shadow.querySelector('.sc-img-overlay .sc-btn-close').click();
+    });
+    const hiddenAfterClose = await articlePage.evaluate(() => {
+      const shadow = document.getElementById('smart-clipper-root-host').shadowRoot;
+      return shadow.querySelector('.sc-img-overlay').classList.contains('sc-hidden');
+    });
+    assert.equal(hiddenAfterClose, true, 'Clicking close button must immediately hide image overlay');
+
+    await articlePage.mouse.move(10, 10);
+    await articlePage.waitForTimeout(100);
+    await articlePage.locator('#content-diagram').hover();
+    await articlePage.waitForTimeout(200);
+    const staysHiddenOnSameImg = await articlePage.evaluate(() => {
+      const shadow = document.getElementById('smart-clipper-root-host').shadowRoot;
+      return shadow.querySelector('.sc-img-overlay').classList.contains('sc-hidden');
+    });
+    assert.equal(staysHiddenOnSameImg, true, 'Dismissed image overlay must stay hidden on re-hover');
+
+    report.push('✅ 图片尺寸阈值过滤（忽略 32px 小头像）、大图悬停摘录 + 离线 Blob 缓存及关闭按钮不再复弹通过');
 
     // 7. Test Popup UI & One-Click Full-Page Clean Article Extraction
     const popupPage = await context.newPage();
@@ -580,6 +662,129 @@ async function runTests() {
       path: path.join(ARTIFACT_DIR, 'test-08-dark-settings.png'),
     });
     report.push('✅ 深色模式（Dark Mode）切换与自定义 Markdown 模板实时预览界面验证通过');
+
+    // ================= v2.0 New Capabilities E2E Verification =================
+
+    // 10. Test AI Assistant & WebDAV Cloud Sync in Settings Modal
+    await dashPage.getByRole('button', { name: /AI 智能助手/ }).click();
+    await dashPage.waitForTimeout(150);
+    await dashPage.getByPlaceholder('https://api.openai.com/v1').fill(`${baseUrl}/v1`);
+    await dashPage.waitForTimeout(100);
+    await dashPage.getByRole('button', { name: /测试 AI 连接/ }).click();
+    await dashPage.waitForSelector('text=AI 接口连通成功', { timeout: 6000 });
+
+    await dashPage.getByRole('button', { name: /Obsidian 与云同步/ }).click();
+    await dashPage.waitForTimeout(150);
+    await dashPage
+      .locator('select')
+      .filter({ hasText: '关闭云同步' })
+      .selectOption('webdav');
+    await dashPage.waitForTimeout(100);
+    await dashPage
+      .getByPlaceholder('https://dav.jianguoyun.com/dav/SmartClipper/')
+      .fill(`${baseUrl}/webdav/smart-clipper-sync.json`);
+    await dashPage.waitForTimeout(100);
+    await dashPage.getByRole('button', { name: /双向增量同步/ }).click();
+    await dashPage.waitForSelector('text=已上传最新数据', { timeout: 6000 });
+    report.push('✅ AI 接口连通测试与 WebDAV 双向增量云同步验证通过');
+
+    // Close Settings Modal
+    await dashPage.keyboard.press('Escape');
+    await dashPage.locator('div.fixed button').first().click().catch(() => {});
+    await dashPage.waitForTimeout(150);
+
+    // 11. Test Search Keyword Highlighting (<mark>)
+    const searchInput = dashPage.getByPlaceholder(/搜索摘录内容/);
+    await searchInput.fill('IndexedDB');
+    await dashPage.waitForTimeout(200);
+    const searchMarkCount = await dashPage.locator('article mark').count();
+    assert.ok(searchMarkCount >= 1, 'Search query must highlight matching keywords with <mark>');
+    await searchInput.fill('');
+    await dashPage.waitForTimeout(200);
+    report.push(`✅ 全文搜索关键词高亮（命中 ${searchMarkCount} 处 <mark>）验证通过`);
+
+    // 12. Test Immersive Article Reader Drawer + TOC + Secondary Quote Clipping
+    await dashPage.locator('button[title*="沉浸式阅读"]').first().click();
+    await dashPage.waitForTimeout(250);
+    const tocVisible = await dashPage.locator('nav[aria-label="文章大纲目录"]').isVisible();
+    assert.equal(tocVisible, true, 'ArticleReaderDrawer should display extracted H1-H3 TOC');
+    await dashPage.getByRole('button', { name: /AI 摘要\/标签/ }).click();
+    await dashPage.waitForSelector('text=AI 已生成摘要', { timeout: 6000 });
+    await dashPage.locator('button[title="关闭沉浸阅读"]').click();
+    await dashPage.waitForTimeout(200);
+    assert.ok(
+      (await dashPage.locator('text=#AI摘要').count()) >= 1,
+      'AI summarize/tag should add #AI摘要 tag to the clip'
+    );
+    report.push('✅ 整页长文沉浸阅读抽屉（含大纲目录）与一键 AI 摘要/推荐标签验证通过');
+
+    // 13. Test Shift+Click Range Selection & Individual Multi-file .zip Export
+    const cardCheckboxes = dashPage.locator('article input[type="checkbox"]');
+    await cardCheckboxes.nth(0).click();
+    await cardCheckboxes.nth(2).click({ modifiers: ['Shift'] });
+    await dashPage.waitForTimeout(150);
+    const shiftSelText = await dashPage.locator('text=已选 3 / 4 条').isVisible();
+    assert.equal(shiftSelText, true, 'Shift+Click should range-select 3 consecutive clips');
+
+    const [splitZipDownload] = await Promise.all([
+      dashPage.waitForEvent('download'),
+      dashPage.getByRole('button', { name: '独立多文件 .zip', exact: true }).click(),
+    ]);
+    const splitZipPath = await splitZipDownload.path();
+    const splitZipSize = fs.statSync(splitZipPath).size;
+    assert.ok(splitZipSize > 1000, `Individual multi-file ZIP must succeed (size: ${splitZipSize})`);
+    await dashPage.locator('button[title="退出批量选择"]').click();
+    report.push(`✅ Shift 范围连选与独立多文件 Markdown ZIP 导出 (${splitZipSize} bytes) 验证通过`);
+
+    // 14. Test Persistent Webpage Highlights on Reload, DOM Block Picker & Area Crop Screenshot
+    await articlePage.bringToFront();
+    await articlePage.reload({ waitUntil: 'networkidle' });
+    await articlePage.waitForTimeout(500);
+    const persistentMarks = await articlePage.locator('mark.sc-web-highlight').count();
+    assert.ok(
+      persistentMarks >= 1,
+      `Reloading article page must restore persistent highlights, found ${persistentMarks}`
+    );
+    report.push(`✅ 重访原网页自动恢复荧光笔高亮（恢复 ${persistentMarks} 处 <mark> 标注）验证通过`);
+
+    // Trigger DOM Block Picker on articlePage via Dashboard button
+    await dashPage.bringToFront();
+    await dashPage.locator('button[title*="点选指定 DOM 区块"]').click();
+    await dashPage.waitForTimeout(200);
+    await articlePage.bringToFront();
+    await articlePage.waitForSelector('#smart-clipper-block-picker', {
+      state: 'attached',
+      timeout: 5000,
+    });
+    await articlePage.locator('table').scrollIntoViewIfNeeded();
+    await articlePage.waitForTimeout(120);
+    const tableBox = await articlePage.locator('table').boundingBox();
+    await articlePage.mouse.move(tableBox.x + 30, tableBox.y + 20);
+    await articlePage.waitForTimeout(150);
+    await articlePage.mouse.click(tableBox.x + 30, tableBox.y + 20);
+    await articlePage.waitForTimeout(450);
+
+    // Trigger Area Crop Screenshot on articlePage via Dashboard button
+    await dashPage.bringToFront();
+    await dashPage.locator('button[title*="框选当前网页任意区域截图"]').click();
+    await dashPage.waitForTimeout(200);
+    await articlePage.bringToFront();
+    await articlePage.waitForSelector('#smart-clipper-area-crop', {
+      state: 'attached',
+      timeout: 5000,
+    });
+    await articlePage.mouse.move(100, 100);
+    await articlePage.mouse.down();
+    await articlePage.mouse.move(340, 240, { steps: 6 });
+    await articlePage.mouse.up();
+    await articlePage.waitForTimeout(650);
+
+    // Confirm both Block Picker clip and Area Crop Screenshot clip arrived in Dashboard
+    await dashPage.bringToFront();
+    await dashPage.waitForTimeout(400);
+    const finalCount = await dashPage.locator('article').count();
+    assert.equal(finalCount, 6, `Expected 6 total clips after block picker & area crop, got ${finalCount}`);
+    report.push('✅ DOM 区块点选摘录与网页区域框选截图摘录（含离线缓存）验证通过');
 
     console.log('\n================ ALL E2E CHROME TESTS PASSED ================');
     for (const line of report) {

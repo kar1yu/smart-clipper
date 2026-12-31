@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -9,16 +10,19 @@ import {
   FileText,
   Folder,
   Image as ImageIcon,
+  Loader2,
   MessageSquarePlus,
   RotateCcw,
   Sparkles,
   Star,
   Tag,
   Trash2,
+  Wand2,
   ZoomIn,
 } from 'lucide-react';
 import type { ClipGroup, ClipItem, ExtensionSettings } from '../../shared/types';
 import { formatClipForCopy, formatDateTime } from '../../shared/markdown';
+import { openClipInObsidianUri } from '../../shared/vaultSync';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ClipCardProps {
@@ -26,15 +30,19 @@ interface ClipCardProps {
   groups: ClipGroup[];
   settings: ExtensionSettings;
   isSelected: boolean;
+  selectedIds?: Set<string>;
   batchMode: boolean;
   compact?: boolean;
-  onToggleSelect: (id: string) => void;
+  highlightQuery?: string;
+  onToggleSelect: (id: string, shiftKey?: boolean) => void;
   onToggleFavorite: (clip: ClipItem) => void;
   onChangeGroup: (clipId: string, groupId: string) => void;
   onSaveNote: (clipId: string, note: string) => void;
   onAddTag: (clip: ClipItem, tag: string) => void;
   onRemoveTag: (clip: ClipItem, tag: string) => void;
   onEditFull: (clip: ClipItem) => void;
+  onOpenReader: (clip: ClipItem) => void;
+  onAiEnhance: (clip: ClipItem) => Promise<void>;
   onDelete: (clip: ClipItem) => void;
   onRestore?: (clip: ClipItem) => void;
   onHardDelete?: (clip: ClipItem) => void;
@@ -42,13 +50,31 @@ interface ClipCardProps {
   onFilterByTag?: (tag: string) => void;
 }
 
+function renderHighlightedInline(text: string, query?: string): React.ReactNode {
+  const q = query?.trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  return parts.map((part, i) =>
+    part.toLowerCase() === q.toLowerCase() ? (
+      <mark key={i} className="bg-amber-200 dark:bg-amber-500/40 text-inherit rounded px-0.5">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
+
 export const ClipCard: React.FC<ClipCardProps> = ({
   clip,
   groups,
   settings,
   isSelected,
+  selectedIds,
   batchMode,
   compact = false,
+  highlightQuery,
   onToggleSelect,
   onToggleFavorite,
   onChangeGroup,
@@ -56,6 +82,8 @@ export const ClipCard: React.FC<ClipCardProps> = ({
   onAddTag,
   onRemoveTag,
   onEditFull,
+  onOpenReader,
+  onAiEnhance,
   onDelete,
   onRestore,
   onHardDelete,
@@ -70,6 +98,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
   const [tagDraft, setTagDraft] = useState('');
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
 
   useEffect(() => {
     setNoteDraft(clip.note || '');
@@ -103,7 +132,6 @@ export const ClipCard: React.FC<ClipCardProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Fallback textarea copy
       const ta = document.createElement('textarea');
       ta.value = mdText;
       document.body.appendChild(ta);
@@ -129,21 +157,35 @@ export const ClipCard: React.FC<ClipCardProps> = ({
     setAddingTag(false);
   };
 
+  const handleAiClick = async () => {
+    setAiBusy(true);
+    try {
+      await onAiEnhance(clip);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const typeMeta =
     clip.type === 'article'
       ? {
-          label: '整页正文',
+          label: clip.captureMode === 'block' ? '区块长文' : '整页正文',
           icon: FileText,
           cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
         }
       : clip.type === 'image'
       ? {
-          label: '图片',
+          label: clip.captureMode === 'crop' ? '区域截图' : '图片',
           icon: ImageIcon,
           cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
         }
       : {
-          label: '划词',
+          label:
+            clip.captureMode === 'block'
+              ? '区块摘录'
+              : clip.captureMode === 'reader'
+              ? '二次金句'
+              : '划词',
           icon: Sparkles,
           cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/60',
         };
@@ -153,6 +195,15 @@ export const ClipCard: React.FC<ClipCardProps> = ({
 
   return (
     <article
+      draggable={!clip.isDeleted}
+      onDragStart={(e) => {
+        const ids =
+          isSelected && selectedIds && selectedIds.size > 0
+            ? Array.from(selectedIds)
+            : [clip.id];
+        e.dataTransfer.setData('application/x-smart-clipper-ids', JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = 'move';
+      }}
       className={`group relative rounded-xl border bg-white dark:bg-slate-900 transition-all duration-150 ${
         isSelected
           ? 'border-indigo-500 ring-2 ring-indigo-500/20 dark:border-indigo-400'
@@ -162,12 +213,18 @@ export const ClipCard: React.FC<ClipCardProps> = ({
       {/* Top Meta Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800/80">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          {/* Multi-select Checkbox */}
+          {/* Multi-select Checkbox with Shift+Click range selection */}
           <label className="inline-flex items-center cursor-pointer select-none">
             <input
               type="checkbox"
               checked={isSelected}
-              onChange={() => onToggleSelect(clip.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect(clip.id, e.shiftKey);
+              }}
+              onChange={() => {
+                // Handled in onClick so shiftKey is reliably captured
+              }}
               className={`h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer transition-opacity ${
                 batchMode || isSelected
                   ? 'opacity-100'
@@ -194,7 +251,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
               <select
                 value={clip.groupId}
                 onChange={(e) => onChangeGroup(clip.id, e.target.value)}
-                title="切换所属分组"
+                title="切换所属分组（也可直接拖拽此卡片到左侧分组）"
                 className="bg-transparent text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 focus:outline-none cursor-pointer pr-1"
               >
                 <option value="ungrouped" className="bg-white dark:bg-slate-900">
@@ -242,10 +299,11 @@ export const ClipCard: React.FC<ClipCardProps> = ({
         {/* Optional Article / Custom Title */}
         {clip.title && clip.type === 'article' && (
           <h3
-            onClick={() => onEditFull(clip)}
+            onClick={() => onOpenReader(clip)}
+            title="点击打开沉浸式阅读抽屉"
             className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400"
           >
-            {clip.title}
+            {renderHighlightedInline(clip.title, highlightQuery)}
           </h3>
         )}
 
@@ -283,6 +341,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
             >
               <MarkdownRenderer
                 markdown={clip.contentMarkdown}
+                highlightQuery={highlightQuery}
                 hidePrimaryImageUrl={
                   displayImageSrc && (clip.type === 'image' || Boolean(blobUrl))
                     ? clip.imageUrl
@@ -295,22 +354,31 @@ export const ClipCard: React.FC<ClipCardProps> = ({
             </div>
 
             {isLongContent && (
-              <button
-                type="button"
-                onClick={() => setExpanded((e) => !e)}
-                className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                {expanded ? (
-                  <>
-                    <ChevronUp className="w-3.5 h-3.5" /> 收起内容
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="w-3.5 h-3.5" /> 展开全文（共{' '}
-                    {clip.charCount.toLocaleString()} 字）
-                  </>
-                )}
-              </button>
+              <div className="mt-1.5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setExpanded((e) => !e)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  {expanded ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" /> 收起内容
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" /> 展开全文（共{' '}
+                      {clip.charCount.toLocaleString()} 字）
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenReader(clip)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400"
+                >
+                  <BookOpen className="w-3.5 h-3.5" /> 沉浸阅读
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -414,7 +482,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
               className="rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 cursor-pointer hover:border-amber-300 dark:hover:border-amber-700 transition-colors whitespace-pre-wrap"
             >
               <span className="font-semibold mr-1">💡 备注：</span>
-              {clip.note}
+              {renderHighlightedInline(clip.note, highlightQuery)}
             </div>
           )
         )}
@@ -430,7 +498,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
           title={`${clip.sourceTitle}\n${
             clip.highlightUrl ? '点击打开原网页并高亮定位到摘录段落' : clip.sourceUrl
           }`}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 min-w-0 max-w-[55%] truncate"
+          className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 min-w-0 max-w-[45%] truncate"
         >
           {clip.faviconUrl ? (
             <img
@@ -449,7 +517,7 @@ export const ClipCard: React.FC<ClipCardProps> = ({
         </a>
 
         {/* Quick Action Buttons */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 flex-wrap">
           {clip.isDeleted ? (
             <>
               <button
@@ -488,6 +556,40 @@ export const ClipCard: React.FC<ClipCardProps> = ({
                     <Copy className="w-3.5 h-3.5" /> 复制 MD
                   </>
                 )}
+              </button>
+
+              {(clip.type === 'article' || clip.charCount >= 100) && (
+                <button
+                  type="button"
+                  onClick={() => onOpenReader(clip)}
+                  title="沉浸式阅读（含大纲目录与二次划词）"
+                  className="p-1.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={handleAiClick}
+                title="AI 一键生成摘要并推荐分组与标签"
+                className="p-1.5 rounded-md text-violet-500 hover:text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/50 disabled:opacity-50"
+              >
+                {aiBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openClipInObsidianUri(clip, groupName, settings)}
+                title="通过 obsidian:// 协议发送到 Obsidian"
+                className="px-1.5 py-1 rounded-md text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40"
+              >
+                OB
               </button>
 
               <button

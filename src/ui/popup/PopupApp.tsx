@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Camera,
   Check,
   Copy,
+  Crosshair,
   FileText,
   LayoutDashboard,
   PanelRightOpen,
@@ -80,6 +82,30 @@ export const PopupApp: React.FC = () => {
     }
   };
 
+  const handleStartBlockPicker = async () => {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'START_ACTIVE_TAB_BLOCK_PICKER',
+      tabId: activeTab?.id,
+    } satisfies RuntimeMessage)) as { ok?: boolean; error?: string };
+    if (res?.ok) {
+      window.close();
+    } else {
+      setStatusMsg(res?.error || '当前页面不支持点选区块');
+    }
+  };
+
+  const handleStartAreaScreenshot = async () => {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'START_ACTIVE_TAB_AREA_SCREENSHOT',
+      tabId: activeTab?.id,
+    } satisfies RuntimeMessage)) as { ok?: boolean; error?: string };
+    if (res?.ok) {
+      window.close();
+    } else {
+      setStatusMsg(res?.error || '当前页面不支持区域截图');
+    }
+  };
+
   const handleToggleDomain = async () => {
     if (!currentDomain) return;
     await chrome.runtime.sendMessage({
@@ -153,6 +179,25 @@ export const PopupApp: React.FC = () => {
           <FileText className="w-4 h-4" />
           {clipping ? '正在净化提取本页正文...' : '一键摘录本页正文（去头尾与广告）'}
         </button>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleStartBlockPicker}
+            className="py-2 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-slate-700 dark:text-slate-200 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Crosshair className="w-3.5 h-3.5 text-indigo-500" />
+            点选网页区块
+          </button>
+          <button
+            type="button"
+            onClick={handleStartAreaScreenshot}
+            className="py-2 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-slate-700 dark:text-slate-200 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Camera className="w-3.5 h-3.5 text-emerald-500" />
+            框选区域截图
+          </button>
+        </div>
 
         {statusMsg && (
           <div className="px-3 py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs text-center font-medium">

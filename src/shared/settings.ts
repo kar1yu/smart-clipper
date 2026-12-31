@@ -32,6 +32,21 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   exportIncludeFrontmatter: true,
   exportIncludeToc: true,
   theme: 'system',
+  enablePageHighlights: true,
+  imageHoverPosition: 'top-right',
+  imageHoverRequireAlt: false,
+  exportZipMode: 'merged',
+  syncProvider: 'none',
+  webdavUrl: '',
+  webdavUsername: '',
+  webdavPassword: '',
+  githubToken: '',
+  gistId: '',
+  aiProvider: 'openai-compatible',
+  aiBaseUrl: 'https://api.openai.com/v1',
+  aiApiKey: '',
+  aiModel: 'gpt-4o-mini',
+  aiTargetLang: '简体中文',
 };
 
 export async function getSettings(): Promise<ExtensionSettings> {
@@ -86,5 +101,19 @@ export function extractDomain(url: string): string {
     return parsed.hostname || parsed.protocol.replace(':', '');
   } catch {
     return 'local';
+  }
+}
+
+export function normalizePageUrlForMatch(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+    let hashPart = '';
+    if (url.hash && (url.hash.startsWith('#/') || url.hash.startsWith('#!'))) {
+      hashPart = url.hash.split(':~:')[0].replace(/\/+$/, '');
+    }
+    return `${url.origin}${pathname}${url.search}${hashPart}`;
+  } catch {
+    return rawUrl.split('#')[0].replace(/\/+$/, '');
   }
 }

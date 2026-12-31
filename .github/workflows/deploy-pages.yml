@@ -53,7 +53,7 @@ jobs:
             addDir(path.resolve('dist'), zip);
             const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
             fs.mkdirSync(path.resolve('website/downloads'), { recursive: true });
-            fs.writeFileSync(path.resolve('website/downloads/smart-clipper-v1.0.0.zip'), buf);
+            fs.writeFileSync(path.resolve('website/downloads/smart-clipper-v2.0.0.zip'), buf);
           "
 
       - name: Add .nojekyll file

@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Camera,
   CheckSquare,
+  Crosshair,
   Download,
   ExternalLink,
   FilePlus2,
   FileText,
+  FolderSync,
   Menu,
   Plus,
   Search,
@@ -28,9 +31,11 @@ import {
   updateClipItem,
   updateGroup,
 } from '../../db/database';
+import { summarizeAndTagClipWithAi } from '../../shared/aiAssistant';
 import {
   exportClipsToMarkdownDocument,
   exportClipsToZipBlob,
+  exportIndividualClipsToZipBlob,
   formatClipForCopy,
   triggerDownload,
 } from '../../shared/markdown';
@@ -42,7 +47,9 @@ import type {
   SidebarView,
   SortOption,
 } from '../../shared/types';
+import { getBoundVaultInfo, syncClipsToBoundVault } from '../../shared/vaultSync';
 import { useClipsAndGroups, useExtensionSettings } from '../hooks/useClipsData';
+import { ArticleReaderDrawer } from './ArticleReaderDrawer';
 import { BatchToolbar } from './BatchToolbar';
 import { ClipCard } from './ClipCard';
 import { ClipEditorModal } from './ClipEditorModal';
@@ -52,6 +59,8 @@ import { SidebarNav } from './SidebarNav';
 interface ClipperWorkspaceProps {
   mode: 'sidepanel' | 'dashboard';
 }
+
+const PAGE_CHUNK_SIZE = 30;
 
 export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
   const { clips, groups } = useClipsAndGroups();
@@ -64,24 +73,36 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
   const [sortBy, setSortBy] = useState<SortOption>('time-desc');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_CHUNK_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [editingClip, setEditingClip] = useState<ClipItem | null | 'new'>(null);
+  const [readingClipId, setReadingClipId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; title?: string } | null>(
     null
   );
   const [clippingPage, setClippingPage] = useState(false);
+  const [vaultBoundName, setVaultBoundName] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 2800);
+    }, 3000);
   };
+
+  useEffect(() => {
+    getBoundVaultInfo().then((info) => {
+      setVaultBoundName(info.bound && info.name ? info.name : null);
+    });
+  }, [settingsOpen]);
 
   const groupsMap = useMemo(() => {
     const map = new Map<string, ClipGroup>();
@@ -137,18 +158,62 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
     return filtered;
   }, [clips, activeView, typeFilter, activeTag, activeDomain, searchQuery, sortBy]);
 
+  // Reset incremental window on filter/search/sort changes
+  useEffect(() => {
+    setVisibleLimit(PAGE_CHUNK_SIZE);
+  }, [activeView, typeFilter, activeTag, activeDomain, searchQuery, sortBy]);
+
+  // Incremental lazy loading observer for large clip libraries
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || visibleLimit >= filteredAndSortedClips.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleLimit((prev) => prev + PAGE_CHUNK_SIZE);
+        }
+      },
+      { rootMargin: '240px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleLimit, filteredAndSortedClips.length]);
+
+  const visibleClips = useMemo(
+    () => filteredAndSortedClips.slice(0, visibleLimit),
+    [filteredAndSortedClips, visibleLimit]
+  );
+
   const selectedClipsOrdered = useMemo(
     () => filteredAndSortedClips.filter((c) => selectedIds.has(c.id)),
     [filteredAndSortedClips, selectedIds]
   );
 
-  const toggleSelect = (id: string) => {
+  const activeReadingClip = useMemo(
+    () => (readingClipId ? clips.find((c) => c.id === readingClipId) || null : null),
+    [readingClipId, clips]
+  );
+
+  const toggleSelect = (id: string, shiftKey = false) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
+      if (shiftKey && lastSelectedId && lastSelectedId !== id) {
+        const startIdx = filteredAndSortedClips.findIndex((c) => c.id === lastSelectedId);
+        const endIdx = filteredAndSortedClips.findIndex((c) => c.id === id);
+        if (startIdx !== -1 && endIdx !== -1) {
+          const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+          for (let i = from; i <= to; i++) {
+            next.add(filteredAndSortedClips[i].id);
+          }
+          return next;
+        }
+      }
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+    setLastSelectedId(id);
   };
 
   const handleSelectAllVisible = () => {
@@ -167,7 +232,27 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
   const handleClearSelection = () => {
     setSelectedIds(new Set());
+    setLastSelectedId(null);
     setBatchMode(false);
+  };
+
+  const handleDropClipsToSidebar = async (clipIds: string[], target: SidebarView) => {
+    if (clipIds.length === 0) return;
+    if (target === 'favorites') {
+      await batchSetFavorite(clipIds, true);
+      showToast(`已将 ${clipIds.length} 条摘录加入星标收藏`);
+    } else if (target === 'trash') {
+      await softDeleteClips(clipIds);
+      showToast(`已将 ${clipIds.length} 条摘录移入回收站`);
+    } else if (target === 'ungrouped') {
+      await batchMoveToGroup(clipIds, 'ungrouped');
+      showToast(`已将 ${clipIds.length} 条摘录移至未分组`);
+    } else if (target.startsWith('group:')) {
+      const grpId = target.slice('group:'.length);
+      const grpName = groupsMap.get(grpId)?.name || '分组';
+      await batchMoveToGroup(clipIds, grpId);
+      showToast(`已将 ${clipIds.length} 条摘录移入「${grpName}」`);
+    }
   };
 
   const handleClipCurrentTabFullPage = async () => {
@@ -192,6 +277,70 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
     }
   };
 
+  const handleStartBlockPicker = async () => {
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'START_ACTIVE_TAB_BLOCK_PICKER',
+      } satisfies RuntimeMessage)) as { ok?: boolean; error?: string };
+      if (res?.ok) {
+        showToast('已进入网页区块点选模式，请在网页上点击目标区块');
+      } else {
+        showToast(res?.error || '无法启动区块点选模式');
+      }
+    } catch {
+      showToast('无法连接当前网页标签页');
+    }
+  };
+
+  const handleStartAreaScreenshot = async () => {
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'START_ACTIVE_TAB_AREA_SCREENSHOT',
+      } satisfies RuntimeMessage)) as { ok?: boolean; error?: string };
+      if (res?.ok) {
+        showToast('已进入区域截图模式，请在网页上拖拽框选截图区域');
+      } else {
+        showToast(res?.error || '无法启动区域截图模式');
+      }
+    } catch {
+      showToast('无法连接当前网页标签页');
+    }
+  };
+
+  const handleAiEnhanceClip = async (clip: ClipItem) => {
+    try {
+      const result = await summarizeAndTagClipWithAi(clip, groups, settings);
+      const mergedTags = normalizeTags([...clip.tags, ...result.suggestedTags]);
+      const nextNote = result.summary
+        ? clip.note?.trim()
+          ? `${clip.note.trim()}\n\n✨ AI 摘要：${result.summary}`
+          : `✨ AI 摘要：${result.summary}`
+        : clip.note;
+      const nextGroupId =
+        clip.groupId === 'ungrouped' && result.suggestedGroupId
+          ? result.suggestedGroupId
+          : clip.groupId;
+
+      await updateClipItem(clip.id, {
+        note: nextNote,
+        tags: mergedTags,
+        groupId: nextGroupId,
+      });
+      showToast('AI 已生成摘要并更新标签与推荐分组');
+    } catch (err) {
+      showToast(`AI 处理失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleQuickVaultSync = async () => {
+    try {
+      const res = await syncClipsToBoundVault(clips, groupsMap, settings);
+      showToast(`已直写同步 ${res.writtenCount} 条摘录到「${res.folderName}」`);
+    } catch (err) {
+      showToast(`同步失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handleExportCurrentOrSelectedMarkdown = (items: ClipItem[]) => {
     if (items.length === 0) return;
     const doc = exportClipsToMarkdownDocument(items, groupsMap, settings);
@@ -203,13 +352,31 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
   const handleExportSelectedZip = async () => {
     if (selectedClipsOrdered.length === 0) return;
-    const zipBlob = await exportClipsToZipBlob(selectedClipsOrdered, groupsMap, settings);
+    const zipBlob =
+      settings.exportZipMode === 'individual'
+        ? await exportIndividualClipsToZipBlob(selectedClipsOrdered, groupsMap, settings)
+        : await exportClipsToZipBlob(selectedClipsOrdered, groupsMap, settings);
     const dateStr = new Date().toISOString().slice(0, 10);
     triggerDownload(
       zipBlob,
       `smart-clipper-${selectedClipsOrdered.length}条摘录-${dateStr}.zip`
     );
     showToast(`已打包导出 ${selectedClipsOrdered.length} 条摘录及离线图片`);
+  };
+
+  const handleExportSelectedIndividualZip = async () => {
+    if (selectedClipsOrdered.length === 0) return;
+    const zipBlob = await exportIndividualClipsToZipBlob(
+      selectedClipsOrdered,
+      groupsMap,
+      settings
+    );
+    const dateStr = new Date().toISOString().slice(0, 10);
+    triggerDownload(
+      zipBlob,
+      `smart-clipper-独立多文件-${selectedClipsOrdered.length}条-${dateStr}.zip`
+    );
+    showToast(`已将 ${selectedClipsOrdered.length} 条摘录拆分为独立 .md 文件并打包`);
   };
 
   const handleBatchCopyMarkdown = async () => {
@@ -243,7 +410,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar (always visible in Dashboard) */}
+      {/* Desktop Sidebar */}
       {!isSidePanel && (
         <div className="w-64 shrink-0 h-full">
           <SidebarNav
@@ -277,12 +444,13 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
               setSelectedIds(new Set());
               showToast('回收站已彻底清空');
             }}
+            onDropClips={handleDropClipsToSidebar}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         </div>
       )}
 
-      {/* Slide-over Sidebar Drawer for compact SidePanel mode */}
+      {/* Slide-over Sidebar Drawer for SidePanel */}
       {isSidePanel && mobileDrawerOpen && (
         <div className="fixed inset-0 z-40 flex">
           <div className="w-64 max-w-[82vw] h-full shadow-2xl z-10">
@@ -320,6 +488,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                 await emptyRecycleBin();
                 setSelectedIds(new Set());
               }}
+              onDropClips={handleDropClipsToSidebar}
               onOpenSettings={() => {
                 setMobileDrawerOpen(false);
                 setSettingsOpen(true);
@@ -335,7 +504,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
-        {/* Top Action Header */}
         <header className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -372,9 +540,29 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
               <button
                 type="button"
+                onClick={handleStartBlockPicker}
+                title="在当前网页点选指定 DOM 区块摘录"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                {!isSidePanel && '点选区块'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleStartAreaScreenshot}
+                title="框选当前网页任意区域截图摘录"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {!isSidePanel && '区域截图'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setEditingClip('new')}
                 title="手动新建摘录或笔记"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 {!isSidePanel && '新建'}
@@ -399,6 +587,17 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                 批量管理
               </button>
 
+              {vaultBoundName && !isSidePanel && (
+                <button
+                  type="button"
+                  onClick={handleQuickVaultSync}
+                  title={`一键同步到已绑定的本地 Obsidian 文件夹「${vaultBoundName}」`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100"
+                >
+                  <FolderSync className="w-3.5 h-3.5" /> 同步 Obsidian
+                </button>
+              )}
+
               {!isSidePanel && filteredAndSortedClips.length > 0 && activeView !== 'trash' && (
                 <button
                   type="button"
@@ -417,7 +616,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    title="设置与备份"
+                    title="设置与同步"
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <Settings className="w-3.5 h-3.5" />
@@ -439,14 +638,13 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
 
           {/* Search + Type Filter + Sort Bar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Search Input */}
             <div className="relative flex-1 min-w-[170px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索摘录内容、备注、网页标题、标签..."
+                placeholder="搜索摘录内容、备注、网页标题、标签（结果自动高亮）..."
                 className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:border-indigo-500"
               />
               {searchQuery && (
@@ -460,7 +658,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
               )}
             </div>
 
-            {/* Type Filter Pills */}
             <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-medium">
               {(
                 [
@@ -485,7 +682,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
               ))}
             </div>
 
-            {/* Sort Selector (Time & Length) */}
             <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs">
               <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 mr-1 shrink-0" />
               <select
@@ -502,7 +698,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
             </div>
           </div>
 
-          {/* Active Tag / Domain Filter Chips */}
           {(activeTag || activeDomain) && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-slate-400">当前筛选：</span>
@@ -529,7 +724,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
         {/* Scrollable Main List */}
         <main className="flex-1 overflow-y-auto p-4 space-y-3">
           <div className={isSidePanel ? 'space-y-3' : 'max-w-4xl mx-auto space-y-3'}>
-            {/* Batch Action Toolbar */}
             {(batchMode || selectedIds.size > 0) && (
               <BatchToolbar
                 selectedCount={selectedClipsOrdered.length}
@@ -559,6 +753,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                   handleExportCurrentOrSelectedMarkdown(selectedClipsOrdered)
                 }
                 onBatchExportZip={handleExportSelectedZip}
+                onBatchExportIndividualZip={handleExportSelectedIndividualZip}
                 onBatchDelete={async () => {
                   const ids = selectedClipsOrdered.map((c) => c.id);
                   await softDeleteClips(ids);
@@ -580,7 +775,6 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
               />
             )}
 
-            {/* Empty State */}
             {filteredAndSortedClips.length === 0 ? (
               <div className="py-16 px-4 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 flex items-center justify-center mx-auto">
@@ -596,7 +790,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
                   {activeView === 'trash'
                     ? '删除的摘录会暂存在这里，方便随时找回。'
-                    : '在任意网页选中文字或将鼠标移入大图即可弹出「摘录」按钮；也可以点击上方「摘录正文」一键去除广告保存整篇文章。'}
+                    : '在任意网页选中文字、悬停大图、点选区块或框选截图即可摘录；也可点击上方按钮一键提取纯净整页正文。'}
                 </p>
                 {activeView !== 'trash' && !searchQuery && (
                   <div className="pt-1 flex justify-center gap-2">
@@ -618,57 +812,87 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
                 )}
               </div>
             ) : (
-              filteredAndSortedClips.map((clip) => (
-                <ClipCard
-                  key={clip.id}
-                  clip={clip}
-                  groups={groups}
-                  settings={settings}
-                  isSelected={selectedIds.has(clip.id)}
-                  batchMode={batchMode}
-                  compact={isSidePanel}
-                  onToggleSelect={toggleSelect}
-                  onToggleFavorite={async (c) => {
-                    await updateClipItem(c.id, { isFavorite: !c.isFavorite });
-                  }}
-                  onChangeGroup={async (clipId, groupId) => {
-                    await updateClipItem(clipId, { groupId });
-                    showToast('已更新所属分组');
-                  }}
-                  onSaveNote={async (clipId, note) => {
-                    await updateClipItem(clipId, { note });
-                    showToast('备注已保存');
-                  }}
-                  onAddTag={async (c, tag) => {
-                    const merged = normalizeTags([...c.tags, tag]);
-                    await updateClipItem(c.id, { tags: merged });
-                  }}
-                  onRemoveTag={async (c, tag) => {
-                    await updateClipItem(c.id, {
-                      tags: c.tags.filter((t) => t !== tag),
-                    });
-                  }}
-                  onEditFull={(c) => setEditingClip(c)}
-                  onDelete={async (c) => {
-                    await softDeleteClips([c.id]);
-                    showToast('已移入回收站');
-                  }}
-                  onRestore={async (c) => {
-                    await restoreClips([c.id]);
-                    showToast('已恢复摘录');
-                  }}
-                  onHardDelete={async (c) => {
-                    await hardDeleteClips([c.id]);
-                    showToast('已彻底删除');
-                  }}
-                  onPreviewImage={(src, title) => setLightboxImage({ src, title })}
-                  onFilterByTag={(tag) => setActiveTag(tag)}
-                />
-              ))
+              <>
+                {visibleClips.map((clip) => (
+                  <ClipCard
+                    key={clip.id}
+                    clip={clip}
+                    groups={groups}
+                    settings={settings}
+                    isSelected={selectedIds.has(clip.id)}
+                    selectedIds={selectedIds}
+                    batchMode={batchMode}
+                    compact={isSidePanel}
+                    highlightQuery={searchQuery}
+                    onToggleSelect={toggleSelect}
+                    onToggleFavorite={async (c) => {
+                      await updateClipItem(c.id, { isFavorite: !c.isFavorite });
+                    }}
+                    onChangeGroup={async (clipId, groupId) => {
+                      await updateClipItem(clipId, { groupId });
+                      showToast('已更新所属分组');
+                    }}
+                    onSaveNote={async (clipId, note) => {
+                      await updateClipItem(clipId, { note });
+                      showToast('备注已保存');
+                    }}
+                    onAddTag={async (c, tag) => {
+                      const merged = normalizeTags([...c.tags, tag]);
+                      await updateClipItem(c.id, { tags: merged });
+                    }}
+                    onRemoveTag={async (c, tag) => {
+                      await updateClipItem(c.id, {
+                        tags: c.tags.filter((t) => t !== tag),
+                      });
+                    }}
+                    onEditFull={(c) => setEditingClip(c)}
+                    onOpenReader={(c) => setReadingClipId(c.id)}
+                    onAiEnhance={handleAiEnhanceClip}
+                    onDelete={async (c) => {
+                      await softDeleteClips([c.id]);
+                      showToast('已移入回收站');
+                    }}
+                    onRestore={async (c) => {
+                      await restoreClips([c.id]);
+                      showToast('已恢复摘录');
+                    }}
+                    onHardDelete={async (c) => {
+                      await hardDeleteClips([c.id]);
+                      showToast('已彻底删除');
+                    }}
+                    onPreviewImage={(src, title) => setLightboxImage({ src, title })}
+                    onFilterByTag={(tag) => setActiveTag(tag)}
+                  />
+                ))}
+
+                {visibleLimit < filteredAndSortedClips.length && (
+                  <div ref={loadMoreRef} className="py-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((prev) => prev + PAGE_CHUNK_SIZE)}
+                      className="px-4 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400"
+                    >
+                      加载更多（剩余 {filteredAndSortedClips.length - visibleLimit} 条）
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </main>
       </div>
+
+      {/* Immersive Reader Drawer */}
+      {activeReadingClip && (
+        <ArticleReaderDrawer
+          clip={activeReadingClip}
+          groups={groups}
+          settings={settings}
+          onClose={() => setReadingClipId(null)}
+          onNotify={showToast}
+          onAiEnhance={handleAiEnhanceClip}
+        />
+      )}
 
       {/* Full Editor / Manual Note Modal */}
       {editingClip !== null && (
@@ -714,7 +938,7 @@ export const ClipperWorkspace: React.FC<ClipperWorkspaceProps> = ({ mode }) => {
         />
       )}
 
-      {/* Settings & Backup Modal */}
+      {/* Settings & Sync Modal */}
       {settingsOpen && (
         <SettingsModal
           settings={settings}

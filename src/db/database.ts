@@ -1,12 +1,13 @@
 import Dexie, { type Table } from 'dexie';
 import type { ClipGroup, ClipItem, NewClipPayload } from '../shared/types';
-import { extractDomain } from '../shared/settings';
+import { extractDomain, normalizePageUrlForMatch } from '../shared/settings';
 
 export const SYNC_CHANNEL_NAME = 'smart-clipper-db-sync';
 
 export class SmartClipperDB extends Dexie {
   clips!: Table<ClipItem, string>;
   groups!: Table<ClipGroup, string>;
+  kv!: Table<{ key: string; value: unknown }, string>;
 
   constructor() {
     super('SmartClipperDatabase');
@@ -14,6 +15,12 @@ export class SmartClipperDB extends Dexie {
       clips:
         'id, type, charCount, groupId, *tags, isFavorite, isDeleted, sourceDomain, createdAt, updatedAt',
       groups: 'id, name, sortOrder, createdAt',
+    });
+    this.version(2).stores({
+      clips:
+        'id, type, charCount, groupId, *tags, isFavorite, isDeleted, sourceDomain, sourceUrl, createdAt, updatedAt',
+      groups: 'id, name, sortOrder, createdAt',
+      kv: 'key',
     });
   }
 }
@@ -108,6 +115,7 @@ export async function createClipItem(
   const item: ClipItem = {
     id: crypto.randomUUID(),
     type: payload.type,
+    captureMode: payload.captureMode,
     title: payload.title?.trim() || undefined,
     contentMarkdown: markdown,
     contentPlain: plain,
@@ -122,6 +130,8 @@ export async function createClipItem(
     isDeleted: false,
     sourceUrl: payload.sourceUrl,
     highlightUrl: payload.highlightUrl,
+    highlightColor: payload.highlightColor || 'yellow',
+    textAnchor: payload.textAnchor,
     sourceTitle: payload.sourceTitle?.trim() || extractDomain(payload.sourceUrl),
     sourceDomain: extractDomain(payload.sourceUrl),
     faviconUrl: payload.faviconUrl,
@@ -325,6 +335,15 @@ export async function exportFullBackupJson(): Promise<string> {
   return JSON.stringify(payload, null, 2);
 }
 
+export async function getPageClipsForUrl(rawUrl: string): Promise<ClipItem[]> {
+  const domain = extractDomain(rawUrl);
+  const target = normalizePageUrlForMatch(rawUrl);
+  const candidates = await db.clips.where('sourceDomain').equals(domain).toArray();
+  return candidates
+    .filter((c) => !c.isDeleted && normalizePageUrlForMatch(c.sourceUrl) === target)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
 export async function importFullBackupJson(
   jsonText: string,
   mode: 'merge' | 'replace' = 'merge'
@@ -351,12 +370,29 @@ export async function importFullBackupJson(
     if (mode === 'replace') {
       await db.groups.clear();
       await db.clips.clear();
-    }
-    if (parsed.groups.length > 0) {
-      await db.groups.bulkPut(parsed.groups);
-    }
-    if (restoredClips.length > 0) {
-      await db.clips.bulkPut(restoredClips);
+      if (parsed.groups.length > 0) {
+        await db.groups.bulkPut(parsed.groups);
+      }
+      if (restoredClips.length > 0) {
+        await db.clips.bulkPut(restoredClips);
+      }
+    } else {
+      for (const grp of parsed.groups) {
+        const existingGrp = await db.groups.get(grp.id);
+        if (!existingGrp) {
+          await db.groups.put(grp);
+        }
+      }
+      for (const incoming of restoredClips) {
+        const existing = await db.clips.get(incoming.id);
+        if (!existing || (incoming.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          await db.clips.put({
+            ...incoming,
+            imageBlob: incoming.imageBlob ?? existing?.imageBlob,
+            imageMimeType: incoming.imageMimeType ?? existing?.imageMimeType,
+          });
+        }
+      }
     }
   });
 
